@@ -80,6 +80,8 @@ npm test
 
 Las pruebas automatizadas levantan la aplicación en puertos locales aleatorios y simulan la persistencia mediante mocks del DAO. No requieren conectarse a MongoDB Atlas ni modifican datos de la base de datos.
 
+`scripts/setup-tests.js` configura un `JWT_SECRET` fijo y exclusivo para las pruebas. `npm test` lo carga antes de importar la aplicación; no reemplaza ni modifica el secreto utilizado en producción.
+
 ## Estructura del proyecto
 
 ```text
@@ -99,7 +101,6 @@ backend2/
 │   │   ├── event.dao.js
 │   │   └── users.dao.js
 │   ├── middlewares/
-│   │   ├── auth.middleware.js
 │   │   └── errorHandler.js
 │   ├── models/
 │   │   ├── Event.js
@@ -117,6 +118,8 @@ backend2/
 │   └── utils/
 │       ├── hash.js
 │       └── jwt.js
+├── scripts/
+│   └── setup-tests.js
 ├── test/
 │   ├── health.test.js
 │   └── sessions.test.js
@@ -127,7 +130,7 @@ backend2/
 └── README.md
 ```
 
-`passport.config.js` centraliza la configuración de las estrategias de autenticación. El archivo `auth.middleware.js` corresponde al middleware de autenticación anterior; las rutas de sesiones utilizan actualmente las estrategias de Passport.
+`passport.config.js` centraliza la configuración de las estrategias de autenticación. Las rutas de sesiones utilizan las estrategias de Passport.
 
 ## Arquitectura de la aplicación
 

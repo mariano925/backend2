@@ -9,6 +9,7 @@ async function withRegistrationRequest(t, { body, existingUsers = [] }) {
   const storedUsers = [...existingUsers];
   const originalFindByEmail = UsersDAO.findByEmail;
   const originalCreate = UsersDAO.create;
+  const originalFindById = UsersDAO.findById;
 
   UsersDAO.findByEmail = async (email) =>
     storedUsers.find((user) => user.email === email) ?? null;
@@ -17,10 +18,13 @@ async function withRegistrationRequest(t, { body, existingUsers = [] }) {
     storedUsers.push(user);
     return user;
   };
+  UsersDAO.findById = async (id) =>
+    storedUsers.find((user) => String(user._id) === String(id)) ?? null;
 
   t.after(() => {
     UsersDAO.findByEmail = originalFindByEmail;
     UsersDAO.create = originalCreate;
+    UsersDAO.findById = originalFindById;
   });
 
   const server = app.listen(0);
@@ -33,13 +37,14 @@ async function withRegistrationRequest(t, { body, existingUsers = [] }) {
   await once(server, 'listening');
 
   const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
   const response = await fetch(`http://127.0.0.1:${port}/api/sessions/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 
-  return { response, storedUsers };
+  return { baseUrl, response, storedUsers };
 }
 
 async function withAuthenticationServer(t) {
@@ -199,6 +204,40 @@ test('logs in successfully and sets an HttpOnly currentUser cookie', async (t) =
     message: 'Login correcto',
   });
   getSessionCookie(response);
+});
+
+test('completes the registration, login, current, and logout flow', async (t) => {
+  const { baseUrl, response: registrationResponse, storedUsers } =
+    await withRegistrationRequest(t, { body: validUser });
+
+  assert.equal(registrationResponse.status, 201);
+
+  const loginResponse = await postLogin(baseUrl, validUser.password);
+  assert.equal(loginResponse.status, 200);
+  const cookie = getSessionCookie(loginResponse);
+
+  const currentResponse = await fetch(`${baseUrl}/api/sessions/current`, {
+    headers: { cookie },
+  });
+  assert.equal(currentResponse.status, 200);
+  assert.deepEqual((await currentResponse.json()).payload, {
+    id: storedUsers[0]._id,
+    email: storedUsers[0].email,
+    role: storedUsers[0].role,
+  });
+
+  const logoutResponse = await fetch(`${baseUrl}/api/sessions/logout`, {
+    method: 'POST',
+    headers: { cookie },
+  });
+  const clearedCookie = logoutResponse.headers.get('set-cookie');
+  assert.equal(logoutResponse.status, 200);
+  assert.ok(clearedCookie);
+  assert.match(clearedCookie, /^currentUser=;/);
+  assert.match(clearedCookie, /expires=/i);
+
+  const currentAfterLogout = await fetch(`${baseUrl}/api/sessions/current`);
+  assert.equal(currentAfterLogout.status, 401);
 });
 
 test('rejects login with invalid credentials', async (t) => {
