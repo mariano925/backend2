@@ -275,6 +275,10 @@ test('rejects current without a cookie', async (t) => {
   const response = await fetch(`${baseUrl}/api/sessions/current`);
 
   assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), {
+    status: 'error',
+    message: 'No autenticado',
+  });
 });
 
 test('rejects current with a manipulated token', async (t) => {
@@ -286,6 +290,10 @@ test('rejects current with a manipulated token', async (t) => {
   });
 
   assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), {
+    status: 'error',
+    message: 'No autenticado',
+  });
 });
 
 test('logout clears the cookie and current then rejects the request', async (t) => {

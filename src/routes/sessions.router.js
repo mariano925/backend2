@@ -7,6 +7,7 @@ import {
   registerUser,
 } from '../controllers/sessions.controller.js';
 import passport from 'passport';
+import { authenticate as authenticateCurrent } from '../middlewares/auth.middleware.js';
 
 const router = Router();
 
@@ -51,7 +52,7 @@ function authenticate(strategy, fallbackStatus) {
 
 // Conecta los endpoints de sesiones con sus controladores.
 router.get('/', getSessions);
-router.get('/current', authenticate('current', 401), getCurrentUser);
+router.get('/current', authenticateCurrent, getCurrentUser);
 router.post('/register', authenticate('register', 400), registerUser);
 router.post('/login', authenticate('login', 401), loginUser);
 router.post('/logout', logoutUser);
