@@ -2,7 +2,7 @@
 
 API REST del proyecto Backend II de Coderhouse, desarrollada con Node.js, Express y MongoDB/Mongoose.
 
-La aplicación permite consultar y crear eventos, registrar usuarios y gestionar sesiones de autenticación. La arquitectura utiliza las capas Controller, Service, Repository y DAO para separar las responsabilidades.
+La aplicación permite consultar, crear, actualizar y eliminar eventos, registrar usuarios, consultar usuarios como administrador y gestionar sesiones de autenticación. La arquitectura utiliza las capas Controller, Service, Repository y DAO para separar las responsabilidades.
 
 La autenticación está centralizada mediante **Passport.js**, con estrategias Local para registro y login, y JWT para consultar al usuario autenticado. La API conserva JWT y cookies HTTP Only, sin modificar las rutas principales ni el formato de las respuestas exitosas.
 
@@ -78,7 +78,7 @@ Ejecutar las pruebas automatizadas:
 npm test
 ```
 
-Las pruebas automatizadas levantan la aplicación en puertos locales aleatorios y simulan la persistencia mediante mocks del DAO. No requieren conectarse a MongoDB Atlas ni modifican datos de la base de datos.
+Las pruebas automatizadas levantan la aplicación en puertos locales aleatorios. Las pruebas de sesiones y autorización usan mocks donde corresponde; las pruebas de eventos y usuarios de integración se conectan a `MONGO_URL`, crean registros de prueba y los limpian al finalizar. Para ejecutarlas, configurá `MONGO_URL` con una base aislada para pruebas.
 
 `scripts/setup-tests.js` configura un `JWT_SECRET` fijo y exclusivo para las pruebas. `npm test` lo carga antes de importar la aplicación; no reemplaza ni modifica el secreto utilizado en producción.
 
@@ -96,11 +96,14 @@ backend2/
 │   ├── controllers/
 │   │   ├── events.controller.js
 │   │   ├── health.controller.js
-│   │   └── sessions.controller.js
+│   │   ├── sessions.controller.js
+│   │   └── users.controller.js
 │   ├── dao/
 │   │   ├── event.dao.js
 │   │   └── users.dao.js
 │   ├── middlewares/
+│   │   ├── auth.middleware.js
+│   │   ├── authorize.middleware.js
 │   │   └── errorHandler.js
 │   ├── models/
 │   │   ├── Event.js
@@ -111,18 +114,23 @@ backend2/
 │   ├── routes/
 │   │   ├── events.router.js
 │   │   ├── health.router.js
-│   │   └── sessions.router.js
+│   │   ├── sessions.router.js
+│   │   └── users.router.js
 │   ├── services/
 │   │   ├── event.service.js
-│   │   └── sessions.service.js
+│   │   ├── sessions.service.js
+│   │   └── users.service.js
 │   └── utils/
 │       ├── hash.js
 │       └── jwt.js
 ├── scripts/
 │   └── setup-tests.js
 ├── test/
+│   ├── authorization.test.js
+│   ├── events.test.js
 │   ├── health.test.js
-│   └── sessions.test.js
+│   ├── sessions.test.js
+│   └── users.test.js
 ├── .env.example
 ├── .gitignore
 ├── package-lock.json
@@ -169,13 +177,70 @@ Las rutas utilizan `passport.authenticate()` con `session: false`, por lo que la
 | Método | Path | Descripción |
 |---|---|---|
 | GET | `/api/health` | Comprueba que el servidor esté activo. |
-| GET | `/api/events` | Obtiene todos los eventos. |
-| POST | `/api/events` | Crea un evento. |
+| GET | `/api/events/` | Obtiene todos los eventos. |
+| POST | `/api/events/` | Crea un evento (organizer o admin). |
+| PUT | `/api/events/:eventId` | Actualiza un evento propio (organizer) o cualquier evento (admin). |
+| DELETE | `/api/events/:eventId` | Elimina un evento propio (organizer) o cualquier evento (admin). |
 | GET | `/api/sessions/` | Recurso pendiente; responde `501 Not Implemented`. |
 | POST | `/api/sessions/register` | Registra un usuario mediante la estrategia Passport `register`. |
 | POST | `/api/sessions/login` | Autentica al usuario mediante `login` y establece la cookie `currentUser`. |
 | GET | `/api/sessions/current` | Devuelve los datos del usuario autenticado mediante la estrategia JWT `current`. |
 | POST | `/api/sessions/logout` | Elimina la cookie `currentUser`. |
+| GET | `/api/users` | Lista usuarios (solo admin; no incluye contraseñas). |
+
+## Roles del sistema
+
+| Rol | Permisos |
+|---|---|
+| `user` | Rol asignado por defecto; puede consultar eventos públicos. |
+| `organizer` | Puede consultar eventos, crear eventos y modificar o eliminar únicamente los eventos de los que es propietario. |
+| `admin` | Puede consultar y gestionar cualquier evento, y consultar todos los usuarios. |
+
+El registro público siempre asigna el rol `user`. Cualquier campo `role` enviado por el cliente durante el registro es ignorado; el usuario no puede asignarse privilegios enviando información en el body.
+
+### Matriz de permisos
+
+| Acción | user | organizer | admin |
+|---|---:|---:|---:|
+| Consultar eventos (GET público) | Sí | Sí | Sí |
+| Crear eventos | No | Sí | Sí |
+| Modificar/eliminar eventos propios | No | Sí | Sí |
+| Modificar/eliminar cualquier evento | No | No | Sí |
+| Ver todos los usuarios | No | No | Sí |
+
+## Rutas protegidas y middlewares
+
+La autenticación protegida usa el middleware `authenticate`, que valida la cookie JWT `currentUser` mediante Passport. Las rutas de registro y login usan directamente las estrategias Local de Passport; logout no requiere sesión.
+
+| Método y ruta | Acceso | Roles | Propiedad del evento |
+|---|---|---|---|
+| `GET /api/sessions/` | Pública; responde `501` mientras siga pendiente. | — | No aplica |
+| `POST /api/sessions/register` | Pública; estrategia Passport `register`. | El registro asigna `user`. | No aplica |
+| `POST /api/sessions/login` | Pública; estrategia Passport `login`. | Cualquier usuario con credenciales válidas. | No aplica |
+| `GET /api/sessions/current` | Requiere `authenticate` (Passport JWT `current`). | Cualquier usuario autenticado. | No aplica |
+| `POST /api/sessions/logout` | Pública; limpia la cookie. | — | No aplica |
+| `GET /api/events/` | Pública. | Todos. | No aplica |
+| `POST /api/events/` | Requiere `authenticate` y `authorizeRoles`. | `organizer`, `admin`. | El organizador se toma del usuario autenticado. |
+| `PUT /api/events/:eventId` | Requiere `authenticate`, `authorizeRoles` y `authorizeEventOwnerOrAdmin`. | `organizer`, `admin`. | Sí; admin puede operar sobre cualquier evento. |
+| `DELETE /api/events/:eventId` | Requiere `authenticate`, `authorizeRoles` y `authorizeEventOwnerOrAdmin`. | `organizer`, `admin`. | Sí; admin puede operar sobre cualquier evento. |
+| `GET /api/users` | Requiere `authenticate` y `authorizeRoles`. | `admin`. | No aplica |
+
+### Diferencia entre HTTP 401 y HTTP 403
+
+- **401 Unauthorized:** no existe una sesión autenticada válida, por ejemplo, falta la cookie o el token es inválido.
+- **403 Forbidden:** el usuario está autenticado, pero no tiene el rol o los permisos necesarios para realizar la operación.
+
+Respuesta 401:
+
+```json
+{ "status": "error", "message": "No autenticado" }
+```
+
+Respuesta 403:
+
+```json
+{ "status": "error", "message": "No tenés permisos para realizar esta acción" }
+```
 
 ## Estado del servidor
 
@@ -192,15 +257,15 @@ Respuesta `200 OK`:
 
 ## Eventos
 
-Las operaciones de eventos siguen el recorrido:
+Las operaciones de eventos y usuarios siguen el recorrido:
 
 ```text
-Router → Controller → Service → Repository → DAO → Modelo Event → MongoDB
+Router → Controller → Service → Repository → DAO → Modelo → MongoDB
 ```
 
 ### Obtener eventos
 
-`GET /api/events` no requiere request body.
+`GET /api/events/` no requiere request body.
 
 Responde `200 OK` con los eventos encontrados en `payload`. Si no hay eventos, la lista está vacía:
 
@@ -213,7 +278,7 @@ Responde `200 OK` con los eventos encontrados en `payload`. Si no hay eventos, l
 
 ### Crear un evento
 
-`POST /api/events` recibe JSON.
+`POST /api/events/` requiere autenticación y rol `organizer` o `admin`, y recibe JSON. El propietario se establece desde el usuario autenticado; el valor de `organizer` enviado en el body no se utiliza.
 
 Los campos obligatorios son `title`, `date` y `location`; `description` es opcional. El modelo valida que `title` tenga entre 3 y 100 caracteres.
 
@@ -235,10 +300,12 @@ Respuesta `201 Created` (el identificador y las fechas son generados por MongoDB
   "status": "success",
   "payload": {
     "_id": "65f1a2b3c4d5e6f789012345",
+    "id": "65f1a2b3c4d5e6f789012345",
     "title": "Conferencia de tecnología",
     "description": "Encuentro sobre desarrollo de software",
     "date": "2027-05-20T18:00:00.000Z",
     "location": "Auditorio central",
+    "organizer": "65f1a2b3c4d5e6f789012346",
     "createdAt": "2027-01-15T12:00:00.000Z",
     "updatedAt": "2027-01-15T12:00:00.000Z",
     "__v": 0
@@ -247,6 +314,14 @@ Respuesta `201 Created` (el identificador y las fechas son generados por MongoDB
 ```
 
 Los errores de validación del modelo responden `400 Bad Request`; otros errores no previstos responden `500 Internal Server Error`.
+
+### Modificar y eliminar eventos
+
+`PUT /api/events/:eventId` y `DELETE /api/events/:eventId` requieren autenticación y rol `organizer` o `admin`. Un organizer solo puede modificar o eliminar sus propios eventos; admin puede operar sobre cualquier evento. La actualización solo permite `title`, `description`, `date` y `location`.
+
+## Usuarios
+
+`GET /api/users` requiere autenticación y rol `admin`. Responde `200 OK` con `{ "status": "success", "payload": [...] }`; los objetos de usuario no incluyen el campo `password`.
 
 ## Sesiones y autenticación
 
