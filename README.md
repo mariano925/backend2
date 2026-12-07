@@ -4,7 +4,7 @@ API REST del proyecto Backend II de Coderhouse, desarrollada con Node.js, Expres
 
 La aplicación permite consultar, crear, actualizar y eliminar eventos, registrar usuarios, consultar usuarios como administrador y gestionar sesiones de autenticación. La arquitectura utiliza las capas Controller, Service, Repository y DAO para separar las responsabilidades.
 
-La autenticación está centralizada mediante **Passport.js**, con estrategias Local para registro y login, y JWT para consultar al usuario autenticado. La API conserva JWT y cookies HTTP Only, sin modificar las rutas principales ni el formato de las respuestas exitosas.
+La autenticación está centralizada mediante **Passport.js**, con estrategias Local para registro y login, y JWT para consultar al usuario autenticado. El token se administra mediante una cookie HttpOnly y las respuestas de la API mantienen una estructura JSON consistente.
 
 ## Tecnologías
 
@@ -145,18 +145,19 @@ backend2/
 Las operaciones de eventos y usuarios utilizan una arquitectura modular:
 
 ```text
-Router → Controller → Service → Repository → DAO → Modelo → MongoDB
+Router → Middlewares → Controller → Service → Repository → DAO → Modelo → MongoDB
 ```
 
 Cada capa tiene una responsabilidad:
 
 - **Router:** define las rutas y conecta los middlewares con los controladores.
+- **Middlewares:** verifican la autenticación, los roles y los permisos de acceso antes de llegar al controlador.
 - **Controller:** gestiona las solicitudes y respuestas HTTP.
-- **Service:** concentra la lógica de negocio y las validaciones.
+- **Service:** coordina las operaciones y la lógica de negocio.
 - **Repository:** abstrae el acceso a los datos.
 - **DAO:** realiza las operaciones de persistencia mediante los modelos de Mongoose.
 
-La autenticación incorpora Passport para centralizar la validación de usuarios y credenciales, manteniendo las responsabilidades de las demás capas.
+La autenticación incorpora Passport para centralizar la validación de usuarios y credenciales. La autorización se resuelve mediante middlewares reutilizables, separados de los controladores y de la lógica de negocio.
 
 ## Inicialización de Passport
 
@@ -317,7 +318,11 @@ Los errores de validación del modelo responden `400 Bad Request`; otros errores
 
 ### Modificar y eliminar eventos
 
-`PUT /api/events/:eventId` y `DELETE /api/events/:eventId` requieren autenticación y rol `organizer` o `admin`. Un organizer solo puede modificar o eliminar sus propios eventos; admin puede operar sobre cualquier evento. La actualización solo permite `title`, `description`, `date` y `location`.
+`PUT /api/events/:eventId` y `DELETE /api/events/:eventId` requieren autenticación y rol `organizer` o `admin`. Un organizer solo puede modificar o eliminar sus propios eventos; admin puede operar sobre cualquier evento.
+
+La actualización solo permite `title`, `description`, `date` y `location`. El cliente no puede cambiar el organizador mediante el body.
+
+Los eventos existentes que no tengan asignado un organizador pueden ser gestionados por un administrador. Los organizadores no pueden reclamarlos como propios ni modificarlos o eliminarlos.
 
 ## Usuarios
 
@@ -537,6 +542,10 @@ Las estrategias externas no están implementadas en esta versión.
 - La cookie `currentUser` utiliza `httpOnly: true`.
 - Las rutas de autenticación utilizan Passport sin sesiones persistentes.
 - Las respuestas de registro y usuario actual no exponen contraseñas.
+- La ruta administrativa de usuarios tampoco incluye el campo `password` en sus respuestas.
+- La autorización se realiza en middlewares reutilizables del backend.
+- Los usuarios no pueden modificar su rol mediante el registro público.
+- Los organizadores no pueden modificar ni eliminar eventos ajenos.
 - Los archivos `.env` y las credenciales no deben publicarse en el repositorio.
 
 Para iniciar la aplicación se utiliza `npm run dev`; para ejecutar las pruebas automatizadas, `npm test`.
