@@ -24,6 +24,11 @@ const eventSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    organizer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
   },
   {
     timestamps: true,

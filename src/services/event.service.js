@@ -6,8 +6,20 @@ class EventService {
     return EventRepository.getAll();
   }
 
+  async getById(id) {
+    return EventRepository.getById(id);
+  }
+
   async create(eventData) {
     return EventRepository.create(eventData);
+  }
+
+  async update(id, eventData) {
+    return EventRepository.update(id, eventData);
+  }
+
+  async delete(id) {
+    return EventRepository.delete(id);
   }
 }
 

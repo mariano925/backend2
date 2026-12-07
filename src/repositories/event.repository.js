@@ -6,8 +6,20 @@ class EventRepository {
     return EventDAO.getAll();
   }
 
+  async getById(id) {
+    return EventDAO.getById(id);
+  }
+
   async create(eventData) {
     return EventDAO.create(eventData);
+  }
+
+  async update(id, eventData) {
+    return EventDAO.update(id, eventData);
+  }
+
+  async delete(id) {
+    return EventDAO.delete(id);
   }
 }
 
